@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from 'react';
 import axios from 'axios';
+import { bridgeURL } from '../api/client';
 
 interface AuthContextType {
     token: string | null;
@@ -26,10 +27,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const login = async (key: string) => {
         try {
             setError(null);
-            // Determine API URL (default to localhost:8765 if simpler for now, or relative if proxied)
-            // For mobile testing, we might need configurable IP.
-            // Default: http://127.0.0.1:8765
-            const response = await axios.post(import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/auth/pair` : 'http://127.0.0.1:8001/auth/pair', { pairing_key: key });
+            const response = await axios.post(bridgeURL('/auth/pair'), { pairing_key: key });
             const newToken = response.data.data.token;
 
             localStorage.setItem('antone_token', newToken);

@@ -1,36 +1,37 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { realtimeURL } from './client';
 
 export function useAgentSocket() {
     const { token } = useAuth();
-    const socketRef = useRef<WebSocket | null>(null);
-    const [lastMessage, setLastMessage] = useState<any>(null);
+    const [lastMessage, setLastMessage] = useState<unknown>(null);
     const [isConnected, setIsConnected] = useState(false);
 
     useEffect(() => {
+        setIsConnected(false);
+        setLastMessage(null);
         if (!token) return;
 
-        const wsUrl = `ws://127.0.0.1:8000/ws/realtime?token=${token}`;
-        const ws = new WebSocket(wsUrl);
-        socketRef.current = ws;
+        let ws: WebSocket;
+        try {
+            ws = new WebSocket(realtimeURL(token));
+        } catch {
+            // Polling is not implied: the dashboard can still refresh over HTTP.
+            return;
+        }
 
-        ws.onopen = () => {
-            console.log('WS Connected');
-            setIsConnected(true);
-        };
-
+        ws.onopen = () => setIsConnected(true);
         ws.onmessage = (event) => {
             try {
-                const data = JSON.parse(event.data);
-                setLastMessage(data);
-            } catch (e) {
-                console.error('WS Parse Error', e);
+                setLastMessage(JSON.parse(event.data));
+            } catch {
+                // Ignore malformed events; the current list remains usable.
             }
         };
-
-        ws.onclose = () => setIsConnected(false);
+        ws.onerror = ws.onclose = () => setIsConnected(false);
 
         return () => {
+            ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
             ws.close();
         };
     }, [token]);
