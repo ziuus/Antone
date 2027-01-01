@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api/client';
 import { useAgentSocket } from '../api/websocket';
 import AgentCard from '../components/AgentCard';
@@ -14,39 +14,49 @@ interface Agent {
 
 export default function Dashboard() {
     const [agents, setAgents] = useState<Agent[]>([]);
-    const [refreshing, setRefreshing] = useState(false);
-    const [loaded, setLoaded] = useState(false);
-    const { lastMessage } = useAgentSocket();
+    const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+    const request = useRef(0);
+    const { lastMessage, isConnected } = useAgentSocket();
 
-    useEffect(() => { loadAll(); }, []);
-    useEffect(() => { if (lastMessage) loadAll(); }, [lastMessage]);
-
-    const loadAll = async () => {
+    const loadAll = useCallback(async () => {
+        const sequence = ++request.current;
+        setStatus('loading');
         try {
             const res = await api.get('/agents', { params: { all: true } });
-            setAgents(res.data.data.agents);
-        } catch (err) {
-            console.error('Failed to load agents', err);
-        } finally {
-            setLoaded(true);
+            const next = res.data?.data?.agents;
+            if (!Array.isArray(next)) throw new Error('Agent list was missing');
+            if (sequence !== request.current) return;
+            setAgents(next);
+            setStatus('ready');
+        } catch {
+            if (sequence === request.current) setStatus('error');
         }
-    };
+    }, []);
 
-    const refresh = async () => {
-        setRefreshing(true);
-        await loadAll();
-        setRefreshing(false);
-    };
+    useEffect(() => {
+        void loadAll();
+        return () => { request.current++; };
+    }, [loadAll]);
+    useEffect(() => { if (lastMessage) void loadAll(); }, [lastMessage, loadAll]);
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100%', paddingBottom: '2rem' }}>
             {/* Header */}
             <div style={{ padding: '0.25rem 0 1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <h2 style={{ fontWeight: 700, fontSize: '1.75rem', letterSpacing: '-0.03em' }}>Chats</h2>
-                <button onClick={refresh} disabled={refreshing} className="btn btn-ghost" style={{ padding: '0.5rem', borderRadius: '50%' }}>
-                    <RefreshCw size={20} className={refreshing ? 'animate-spin' : ''} style={{ opacity: 0.7 }} />
+                <button onClick={loadAll} disabled={status === 'loading'} aria-label="Refresh chats" className="btn btn-ghost" style={{ padding: '0.5rem', borderRadius: '50%' }}>
+                    <RefreshCw size={20} className={status === 'loading' ? 'animate-spin' : ''} style={{ opacity: 0.7 }} />
                 </button>
             </div>
+
+            <p role="status" style={{ color: 'var(--text-2)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
+                {isConnected ? 'Live updates connected' : 'Live updates unavailable. Use Refresh to check for changes.'}
+            </p>
+            {status === 'error' && (
+                <p role="alert" style={{ color: 'var(--text-1)', marginBottom: '0.75rem' }}>
+                    Couldn’t load chats. Check the bridge and refresh.
+                </p>
+            )}
 
             {/* Chat List */}
             <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -62,7 +72,7 @@ export default function Dashboard() {
                     </div>
                 ))}
 
-                {loaded && agents.length === 0 && (
+                {status === 'ready' && agents.length === 0 && (
                     <div style={{
                         textAlign: 'center', padding: '6rem 1rem',
                         display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem',

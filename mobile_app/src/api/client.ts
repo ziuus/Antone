@@ -12,4 +12,18 @@ api.interceptors.request.use((config) => {
     return config;
 });
 
+export function bridgeURL(path: string): string {
+    return api.getUri({ url: path });
+}
+
+export function realtimeURL(token: string): string {
+    const url = new URL(bridgeURL('/ws/realtime'), window.location.href);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+        throw new Error('Bridge must use HTTP or HTTPS.');
+    }
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.searchParams.set('token', token);
+    return url.href;
+}
+
 export default api;
